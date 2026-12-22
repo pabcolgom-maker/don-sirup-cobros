@@ -33,3 +33,22 @@ class PrivateServer(unittest.TestCase):
         self.assertEqual(self.call('/api/send','POST',{'id':'a','revision':2},csrf)[0],409)
         self.assertEqual(len(self.mail),1)
         self.assertEqual(self.call('/api/logout','POST',{},csrf)[0],200);self.assertEqual(self.call('/api/state')[0],401)
+
+    def test_public_orders_isolation(self):
+        self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.assertEqual(self.call('/api/login','POST',{'password':'test-only-passphrase'})[0],200)
+        _,health=self.call('/api/health');csrf=health['csrf']
+        _,data=self.call('/api/state');d=data['state'];rev=data['revision']
+        d['products']=[{'id':'demo-visible','name':'Ficticio','price':1234,'active':True,'published':True,'source':'SECRET','ingredients':'SECRET'},{'id':'demo-hidden','name':'No publicado','price':100,'active':True,'published':False}]
+        self.assertEqual(self.call('/api/state','PUT',{'revision':rev,'state':d},csrf)[0],200)
+        anon=urllib.request.build_opener()
+        _,cat=self.call('/api/public/products',opener=anon);self.assertEqual(len(cat['products']),1);self.assertNotIn('SECRET',json.dumps(cat))
+        request={'customer':{'name':'Test','email':'order@example.test'},'items':[{'id':'demo-hidden','qty':1}]}
+        self.assertEqual(self.call('/api/public/orders','POST',request,opener=anon)[0],400)
+        request['items']=[{'id':'demo-visible','qty':3,'price':1}]
+        self.assertEqual(self.call('/api/public/orders','POST',request,origin='https://evil.test',opener=anon)[0],403)
+        code,order=self.call('/api/public/orders','POST',request,opener=anon);self.assertEqual(code,201);self.assertEqual(order['total'],3702);self.assertNotIn('customer',order)
+        self.assertEqual(self.call('/api/state',opener=anon)[0],401)
+        _,latest=self.call('/api/state');o=latest['state']['orders'][0];self.assertEqual(o['total'],3702)
+        o['status']='accepted';self.assertEqual(self.call('/api/state','PUT',{'revision':latest['revision'],'state':latest['state']},csrf)[0],200)
+        _,latest=self.call('/api/state');latest['state']['orders'][0]['customer']['name']='changed';self.assertEqual(self.call('/api/state','PUT',{'revision':latest['revision'],'state':latest['state']},csrf)[0],409)

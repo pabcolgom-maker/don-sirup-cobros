@@ -26,3 +26,6 @@ Una cuenta de cobro comercial no sustituye una factura electrónica de venta DIA
 
 ## Pruebas
 `npm test` y `python3 -m unittest discover -s tests -p 'test_*.py'`. Las pruebas SMTP usan un doble local; ningún correo real se envía. Los datos del test no se almacenan en el sitio.
+
+## Base documental y pedidos
+El panel Base documental registra fuentes privadas, vínculo de producto, fecha, estado de verificación, tipo, valor histórico opcional y estado de pago desconocido por defecto. No se importan documentos como cuentas emitidas ni se presume deuda. Los campos fuente, ingredientes, uso y notas son privados; solo nombre, categoría, unidad, precio y descripción pública se exponen si se marca explícitamente activo y publicado. El portal pedidos.html de Pages es una demostración sin envío y con productos ficticios. En servidor privado, las rutas /api/public/products y /api/public/orders reciben únicamente pedidos (no pagos), calculan los precios en servidor y el panel autenticado puede aceptar/rechazar o convertir en borrador. Completa el NIT/datos del cliente antes de emitir. Recarga el panel para ver nuevas solicitudes. No hay correo automático ni factura fiscal por un pedido. Para producción añade protección anti-abuso y política de tratamiento de datos del titular. Los documentos reales se importan a servidor privado; nunca subir un respaldo a GitHub.

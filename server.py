@@ -1,9 +1,9 @@
 """Optional private single-business server. Deploy behind HTTPS and configure email owned by Don Sirup."""
-import base64, datetime as dt, hashlib, hmac, http.cookies, http.server, json, mimetypes, os, pathlib, re, secrets, smtplib, sqlite3, ssl, subprocess, threading, time
+import base64, datetime as dt, hashlib, hmac, http.cookies, http.server, json, mimetypes, os, pathlib, re, secrets, smtplib, sqlite3, ssl, subprocess, threading, time, uuid
 from email.message import EmailMessage
 from urllib.parse import urlsplit
 ROOT=pathlib.Path(__file__).resolve().parent
-PUBLIC={'index.html','styles.css','core.js','app.js','pdf.js','manifest.webmanifest','sw.js','icons/icon-192.png','icons/icon-512.png'}
+PUBLIC={'index.html','pedidos.html','shop.js','styles.css','core.js','app.js','pdf.js','manifest.webmanifest','sw.js','icons/icon-192.png','icons/icon-512.png'}
 def env(name,default=''):return os.environ.get(name,default)
 def password_hash(password,salt=None):
     salt=salt or secrets.token_bytes(16)
@@ -11,7 +11,7 @@ def password_hash(password,salt=None):
 def verify(password,encoded):
     try:return hmac.compare_digest(password_hash(password,bytes.fromhex(encoded.split(':')[0])),encoded)
     except (ValueError,TypeError):return False
-def initial():return {'schema':1,'issuer':{'name':'Don Sirup','legal':'','id':'','email':'','phone':'','address':'Cali, Colombia','payment':'','prefix':'CC','next':1},'clients':[],'products':[],'accounts':[]}
+def initial():return {'schema':1,'issuer':{'name':'Don Sirup','legal':'','id':'','email':'','phone':'','address':'Cali, Colombia','payment':'','prefix':'CC','next':1},'clients':[],'products':[],'accounts':[],'documents':[],'orders':[]}
 def init_db(path):
     path=pathlib.Path(path);path.parent.mkdir(parents=True,exist_ok=True);con=sqlite3.connect(path)
     con.executescript('''CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, payload TEXT NOT NULL);
@@ -77,9 +77,13 @@ def create_server(db,encoded_password,origin='http://localhost:8787',host='127.0
             if self.headers.get('Origin')!=origin:return False
             return login or bool(sess and hmac.compare_digest(self.headers.get('X-CSRF-Token',''),sess['csrf']))
         def state(self,con):
-            rev,raw=con.execute('SELECT revision,payload FROM state WHERE id=1').fetchone();return rev,json.loads(raw)
+            rev,raw=con.execute('SELECT revision,payload FROM state WHERE id=1').fetchone();d=json.loads(raw);d.setdefault('documents',[]);d.setdefault('orders',[]);return rev,d
         def do_GET(self):
             path=urlsplit(self.path).path.lstrip('/')
+            if path=='api/public/products':
+                with sqlite3.connect(db) as con:
+                    _,d=self.state(con)
+                return self.reply(200,{'products':[{k:p.get(k,'') for k in ('id','name','category','unit','price','publicDescription')} for p in d['products'] if p.get('active') is True and p.get('published') is True]})
             if path=='api/health':
                 _,s=self.session();return self.reply(200,{'server':True,'authenticated':bool(s),'csrf':s['csrf'] if s else '', 'smtp':smtp_enabled})
             if path=='api/state':
@@ -100,9 +104,39 @@ def create_server(db,encoded_password,origin='http://localhost:8787',host='127.0
         def do_POST(self):self.handle_write('POST')
         def handle_write(self,method):
             path=urlsplit(self.path).path;token,sess=self.session()
-            if not self.change_auth(sess,login=(path=='/api/login')):return self.reply(403,{'error':'Origen o autorización inválida.'})
+            if not self.change_auth(sess,login=path in ('/api/login','/api/public/orders')):return self.reply(403,{'error':'Origen o autorización inválida.'})
             try:body=self.body()
             except (ValueError,TypeError,json.JSONDecodeError):return self.reply(400,{'error':'Solicitud inválida.'})
+            if path=='/api/public/orders' and method=='POST':
+                ip='order:'+self.client_address[0];now=time.time()
+                with guard:
+                    recent=[x for x in attempts.get(ip,[]) if now-x<300]
+                    if len(recent)>=10:return self.reply(429,{'error':'Demasiadas solicitudes. Intenta más tarde.'})
+                    recent.append(now);attempts[ip]=recent
+                try:
+                    customer=body['customer'];items=body['items']
+                    if not isinstance(customer,dict) or not isinstance(items,list) or not 1<=len(items)<=50:raise ValueError()
+                    name=customer.get('name','');email=customer.get('email','');phone=customer.get('phone','')
+                    if not isinstance(name,str) or not 1<=len(name.strip())<=100 or not email_ok(email) or not isinstance(phone,str) or len(phone)>40:raise ValueError()
+                    with sqlite3.connect(db) as con:
+                        con.execute('BEGIN IMMEDIATE');rev,d=self.state(con);lines=[];seen=set()
+                        for item in items:
+                            pid=item['id'];qty=item['qty']
+                            if not isinstance(pid,str) or pid in seen or type(qty) is not int or not 1<=qty<=100:raise ValueError()
+                            seen.add(pid)
+                            p=next((p for p in d['products'] if p['id']==pid and p.get('published') is True and p.get('active') is True),None)
+                            if not p:raise ValueError()
+                            price=p['price']
+                            if type(price) is not int or price<0:raise ValueError()
+                            lines.append({'productId':pid,'desc':p['name'],'qty':qty,'price':price})
+                        total=sum(l['qty']*l['price'] for l in lines)
+                        if total>999999999999:raise ValueError()
+                        o={'id':str(uuid.uuid4()),'date':stamp(),'customer':{'name':name.strip(),'email':email,'phone':phone},'lines':lines,'total':total,'status':'new'}
+                        d['orders'].insert(0,o);raw=json.dumps(d,ensure_ascii=False)
+                        if len(raw.encode())>2_000_000:raise ValueError()
+                        con.execute('UPDATE state SET revision=?,payload=? WHERE id=1',(rev+1,raw));con.commit()
+                    return self.reply(201,{'id':o['id'],'total':total})
+                except (ValueError,KeyError,TypeError):return self.reply(400,{'error':'Verifica productos, cantidades y datos de contacto.'})
             if path=='/api/login' and method=='POST':
                 ip=self.client_address[0];now=time.time()
                 with guard:
@@ -132,6 +166,13 @@ def create_server(db,encoded_password,origin='http://localhost:8787',host='127.0
                             b=by_id.get(a['id'])
                             if not b or any(a.get(k)!=b.get(k) for k in immutable):return self.reply(409,{'error':'No se puede alterar una cuenta emitida.'})
                             if a['status']!=b['status'] and (a['status']!='pending' or b['status'] not in ('paid','cancelled')):return self.reply(409,{'error':'Cambio de estado inválido.'})
+                    oldorders={o['id']:o for o in old.get('orders',[])}
+                    neworders={o['id']:o for o in new.get('orders',[])}
+                    for oid,o in oldorders.items():
+                        b=neworders.get(oid)
+                        if not b or any(o.get(k)!=b.get(k) for k in ('date','customer','lines','total')):return self.reply(409,{'error':'No se pueden alterar los datos de un pedido recibido.'})
+                        if b['status']!=o['status'] and b['status'] not in {'new':['accepted','rejected'],'accepted':['converted'],'converted':[],'rejected':[]}[o['status']]:return self.reply(409,{'error':'Estado de pedido inválido.'})
+                    if set(neworders)!=set(oldorders):return self.reply(409,{'error':'No se pueden agregar pedidos desde el panel.'})
                     con.execute('UPDATE state SET revision=?,payload=? WHERE id=1',(rev+1,raw));con.commit()
                 return self.reply(200,{'revision':rev+1})
             if path=='/api/send' and method=='POST':
