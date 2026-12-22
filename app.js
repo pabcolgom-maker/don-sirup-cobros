@@ -1,4 +1,4 @@
-import {blank,COP,uid,currency,total,today,status,statusText,issue,validEmail,emailDraft,validateBackup} from './core.js';
+import {blank,COP,uid,currency,total,today,status,statusText,issue,validEmail,emailDraft,validateBackup} from './core.js?v=2';
 import {createPDF,downloadPDF,download} from './pdf.js';
 const key='don-sirup-cobros-v1';const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

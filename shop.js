@@ -1,4 +1,4 @@
-import {COP} from './core.js';
+import {COP} from './core.js?v=2';
 const $=x=>document.getElementById(x), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let products=[{id:'demo1',name:'Ejemplo de producto A',category:'Demostración',unit:'Unidad',price:1000,publicDescription:'Producto ficticio de prueba'},{id:'demo2',name:'Ejemplo de producto B',category:'Demostración',unit:'Unidad',price:2000,publicDescription:'Producto ficticio de prueba'}],live=false;const cart=new Map();
 function render(){ $('shopProducts').innerHTML=products.length?products.map(p=>'<article class="card"><p class="eyebrow">'+esc(p.category)+'</p><h2>'+esc(p.name)+'</h2><p>'+esc(p.publicDescription)+'</p><p>'+esc(p.unit)+'</p><b>'+COP(p.price)+'</b><br><button class="primary" data-add="'+esc(p.id)+'">Agregar</button></article>').join(''):'<p>No hay productos publicados actualmente.</p>';update() }
