@@ -1,0 +1,35 @@
+import unittest, tempfile, threading, pathlib, urllib.request, urllib.error, json, http.cookiejar, subprocess
+import server
+class PrivateServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp=tempfile.TemporaryDirectory();cls.mail=[]
+        cls.srv=server.create_server(pathlib.Path(cls.tmp.name)/'test.db',server.password_hash('test-only-passphrase'),origin='http://localhost',port=0,smtp_enabled=True,mailer=lambda a: cls.mail.append(a) or '<fake@example.test>')
+        cls.base='http://127.0.0.1:'+str(cls.srv.server_port);cls.thread=threading.Thread(target=cls.srv.serve_forever,daemon=True);cls.thread.start()
+    @classmethod
+    def tearDownClass(cls):cls.srv.shutdown();cls.srv.server_close();cls.tmp.cleanup()
+    def call(self,path,method='GET',body=None,csrf=None,origin='http://localhost',opener=None):
+        if opener is None:opener=self.opener
+        headers={'Origin':origin,'Content-Type':'application/json'}
+        if csrf:headers['X-CSRF-Token']=csrf
+        try:
+            with opener.open(urllib.request.Request(self.base+path,data=json.dumps(body).encode() if body is not None else None,method=method,headers=headers),timeout=10) as r:return r.status,json.loads(r.read())
+        except urllib.error.HTTPError as e:return e.code,json.loads(e.read())
+    def test_private_lifecycle(self):
+        self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.assertEqual(self.call('/api/state')[0],401)
+        self.assertEqual(self.call('/api/login','POST',{'password':'bad'})[0],401)
+        self.assertEqual(self.call('/api/login','POST',{'password':'test-only-passphrase'})[0],200)
+        _,health=self.call('/api/health');self.assertTrue(health['authenticated']);csrf=health['csrf']
+        _,data=self.call('/api/state');d=data['state'];d['issuer'].update(legal='Test legal',id='FAKE-0');d['clients'].append({'id':'c','name':'Test Client','taxId':'FAKE-1','email':'client@example.test'})
+        d['accounts'].append({'id':'a','number':'CC-00001','date':'2026-12-22','due':'2026-12-29','lines':[{'desc':'Test','qty':2,'price':1000}],'discount':0,'subtotal':2000,'total':2000,'issuer':d['issuer'].copy(),'client':d['clients'][0].copy(),'status':'pending','issuedAt':'2026-12-22T00:00:00Z','sentAt':None})
+        self.assertEqual(self.call('/api/state','PUT',{'revision':0,'state':d})[0],403)
+        self.assertEqual(self.call('/api/state','PUT',{'revision':0,'state':d},csrf,origin='https://evil.test')[0],403)
+        self.assertEqual(self.call('/api/state','PUT',{'revision':0,'state':d},csrf)[0],200)
+        self.assertEqual(self.call('/api/state','PUT',{'revision':0,'state':d},csrf)[0],409)
+        d['accounts'][0]['lines'][0]['price']=1500;d['accounts'][0]['total']=d['accounts'][0]['subtotal']=3000
+        self.assertEqual(self.call('/api/state','PUT',{'revision':1,'state':d},csrf)[0],409)
+        code,data=self.call('/api/send','POST',{'id':'a','revision':1},csrf);self.assertEqual(code,200);self.assertTrue(data['state']['accounts'][0]['sentAt']);self.assertEqual(len(self.mail),1)
+        self.assertEqual(self.call('/api/send','POST',{'id':'a','revision':2},csrf)[0],409)
+        self.assertEqual(len(self.mail),1)
+        self.assertEqual(self.call('/api/logout','POST',{},csrf)[0],200);self.assertEqual(self.call('/api/state')[0],401)
