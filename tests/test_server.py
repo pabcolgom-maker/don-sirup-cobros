@@ -52,3 +52,22 @@ class PrivateServer(unittest.TestCase):
         _,latest=self.call('/api/state');o=latest['state']['orders'][0];self.assertEqual(o['total'],3702)
         o['status']='accepted';self.assertEqual(self.call('/api/state','PUT',{'revision':latest['revision'],'state':latest['state']},csrf)[0],200)
         _,latest=self.call('/api/state');latest['state']['orders'][0]['customer']['name']='changed';self.assertEqual(self.call('/api/state','PUT',{'revision':latest['revision'],'state':latest['state']},csrf)[0],409)
+
+    def test_roles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            srv=server.create_server(pathlib.Path(tmp)/'roles.db',server.password_hash('test-only-own-passphrase'),origin='http://localhost',port=0,owner_email='owner@example.test')
+            th=threading.Thread(target=srv.serve_forever,daemon=True);th.start();prev=self.base;self.base='http://127.0.0.1:'+str(srv.server_port)
+            try:
+                self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                self.assertEqual(self.call('/api/login','POST',{'password':'test-only-own-passphrase'})[0],401)
+                self.assertEqual(self.call('/api/login','POST',{'email':'owner@example.test','password':'test-only-own-passphrase'})[0],200)
+                _,h=self.call('/api/health');self.assertEqual(set(h['roles']),{'admin','alejandro'});csrf=h['csrf']
+                self.assertEqual(self.call('/api/role','POST',{'role':'alejandro'},csrf)[0],200)
+                self.assertEqual(self.call('/api/users','POST',{'email':'operator@example.test','password':'test-unique-operator-passphrase','roles':['operador']},csrf)[0],201)
+                self.call('/api/logout','POST',{},csrf)
+                self.assertEqual(self.call('/api/login','POST',{'email':'operator@example.test','password':'test-unique-operator-passphrase'})[0],200)
+                _,h=self.call('/api/health');csrf=h['csrf']
+                self.assertEqual(self.call('/api/users','POST',{'email':'bad@example.test','password':'test-unique-operator-passphrase','roles':['admin']},csrf)[0],403)
+                self.assertEqual(self.call('/api/role','POST',{'role':'admin'},csrf)[0],403)
+                self.assertEqual(self.call('/api/siigo')[0],403)
+            finally:self.base=prev;srv.shutdown();srv.server_close()
