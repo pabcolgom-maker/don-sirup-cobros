@@ -1,5 +1,5 @@
 import {blank,COP,uid,currency,total,today,status,statusText,issue,validEmail,emailDraft,validateBackup} from './core.js?v=3.1';
-import {createPDF,downloadPDF,download} from './pdf.js?v=3.1';
+import {createPDF,downloadPDF,download} from './pdf.js?v=3.2';
 const key='don-sirup-cobros-v1';const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state=blank(),view='dashboard',installPrompt=null,server=false,session=false,csrf='',revision=0,queue=Promise.resolve(),failed=false,smtp=false,localLoaded=false,emailLogin=false,roles=[],role='';

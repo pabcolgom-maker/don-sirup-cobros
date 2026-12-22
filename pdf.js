@@ -17,7 +17,7 @@ export function createPDF(account){if(!account.number||account.status==='draft')
  y-=12;ensure(45);text(42,y,'Emisión: '+account.date,10,true);text(306,y,'Vencimiento: '+account.due,10,true);y-=28;
  function tableHead(){rect(42,y-4,511,22,'0.94 0.92 0.85');text(49,y+3,'CONCEPTO',9,true);text(324,y+3,'CANT.',9,true);text(386,y+3,'UNITARIO',9,true);text(478,y+3,'TOTAL',9,true);y-=22}
  tableHead();for(const l of account.lines){const desc=wrap(l.desc,43);if(ensure(18+desc.length*14))tableHead();const rowTop=y+11;text(324,y,String(l.qty),10);text(386,y,money(l.price),9);text(478,y,money(Math.round(Number(l.qty)*Number(l.price))),9);for(const line of desc){if(ensure(14))tableHead();text(49,y,line,10);y-=14}rule(42,y+4,511);for(const x of [42,316,377,470,553])vertical(x,rowTop,y+4);y-=14}
- ensure(75);y-=4;text(340,y,'Subtotal',11);text(463,y,money(account.subtotal),10,true);y-=21;text(340,y,'Descuento',11);text(463,y,money(account.discount),10);y-=23;rect(328,y-8,225,30,'0.05 0.28 0.26');text(340,y+2,'TOTAL COP',11,true,'1 1 1');text(463,y+2,money(account.total),10,true,'1 1 1');y-=35;
+ ensure(75);y-=4;text(340,y,'Subtotal',11);text(478,y,money(account.subtotal),10,true);y-=21;text(340,y,'Descuento',11);text(478,y,money(account.discount),10);y-=23;rule(328,y+15,225);text(340,y,'TOTAL COP',11,true,'0.05 0.28 0.26');text(478,y,money(account.total),12,true,'0.05 0.28 0.26');y-=35;
  if(a.payment){ensure(35);text(42,y,'FORMA Y DATOS DE PAGO',9,true);y-=17;paragraph(a.payment)}
  if(account.notes){y-=13;ensure(30);text(42,y,'OBSERVACIONES',9,true);y-=17;paragraph(account.notes)}
  if(account.status==='cancelled'||account.status==='paid'){y-=13;ensure(20);text(42,y,account.status==='cancelled'?'ANULADA':'PAGADA',14,true,'0.65 0.22 0.12')}
