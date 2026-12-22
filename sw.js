@@ -1,5 +1,5 @@
-const CACHE='syrup-cobros-v3.0.0';
-const ASSETS=['./','./index.html','./pedidos.html','./shop.js?v=3','./styles.css','./core.js?v=3','./app.js?v=3','./pdf.js?v=3','./logo-pdf.js','./icons/brand-logo.png','./icons/brand-emblema.png','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];
+const CACHE='syrup-cobros-v3.1.0';
+const ASSETS=['./','./index.html','./pedidos.html','./shop.js?v=3.1','./styles.css','./core.js?v=3.1','./app.js?v=3.1','./pdf.js?v=3.1','./logo-pdf.js','./icons/brand-logo.png','./icons/brand-emblema.png','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('syrup-cobros-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==self.location.origin||u.pathname.includes('/api/'))return;if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).catch(()=>caches.match(e.request).then(c=>c||caches.match('./index.html'))));return;}e.respondWith(caches.match(e.request).then(c=>c||fetch(e.request)))});

@@ -71,3 +71,20 @@ class PrivateServer(unittest.TestCase):
                 self.assertEqual(self.call('/api/role','POST',{'role':'admin'},csrf)[0],403)
                 self.assertEqual(self.call('/api/siigo')[0],403)
             finally:self.base=prev;srv.shutdown();srv.server_close()
+    def test_siigo_read_only_adapter(self):
+        import io, os
+        from unittest.mock import patch
+        import siigo
+        calls=[]
+        def mock(req,timeout):
+            calls.append((req.full_url,req.get_method()))
+            if req.get_method()=='POST':
+                self.assertTrue(req.full_url.endswith('/auth'))
+                return io.BytesIO(b'{"access_token":"mock"}')
+            self.assertTrue(req.full_url.endswith('/v1/products?page=1&page_size=25'))
+            self.assertEqual(req.get_header('Authorization'),'Bearer mock')
+            return io.BytesIO(b'{"results":[{"id":"fictional"}]}')
+        with patch.dict(os.environ,{'SIIGO_USERNAME':'fake','SIIGO_ACCESS_KEY':'fake','SIIGO_PARTNER_ID':'fake'}):
+            self.assertEqual(siigo.read_page('products',opener=mock)['results'][0]['id'],'fictional')
+            with self.assertRaises(ValueError):siigo.read_page('issue_invoice',opener=mock)
+        self.assertEqual(len(calls),2)
